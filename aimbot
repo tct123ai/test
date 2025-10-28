@@ -1,0 +1,718 @@
+-- Merged: Aimbot (mousemoverel) + Ultra-Fast Hard Lock + Triggerbot + Legit Sway + ESP + Anti-Katana (Realtime Scan)
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+	Name = "Camera-Based Aim + Triggerbot + ESP",
+	LoadingTitle = "Camera Aim",
+	LoadingSubtitle = "by CatCat",
+	Theme = "Default",
+	DisableBuildWarnings = true,
+	DisableRayfieldPrompts = true,
+})
+
+-- Tabs
+local PlayerTab = Window:CreateTab("Player", 0)
+local ESPTab = Window:CreateTab("ESP", 0)
+
+PlayerTab:CreateSection("AIMBOT")
+PlayerTab:CreateSection("TRIGGERBOT")
+PlayerTab:CreateSection("DEBUG")
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local okVIM, VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end)
+if not okVIM then VirtualInputManager = nil end
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- Helpers
+local function clamp(v,a,b) return math.max(a, math.min(b, v)) end
+local function isEnemy(player)
+	if not player or player == LocalPlayer then return false end
+	if LocalPlayer.Team and player.Team then
+		return player.Team ~= LocalPlayer.Team
+	end
+	return true
+end
+local function aliveHumanoid(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return hum and hum.Health > 0 and hum
+end
+
+-- SETTINGS (defaults)
+getgenv().aimbotEnabled       = false
+getgenv().legitMode          = false
+getgenv().legitStrength      = 0.25
+getgenv().aimPartMode        = "Head" -- "Head" | "UpperTorso" | "Random"
+getgenv().aimStrength        = 0.20  -- how much of delta to move mouse each frame (0.01..1)
+getgenv().aimFOV             = 150   -- px
+getgenv().holdToAim          = false -- if true, hard lock while holding RMB
+getgenv().hardLock = true
+
+-- Anti-Katana
+getgenv().antiKatanaEnabled = false
+
+getgenv().triggerbotEnabled  = false
+getgenv().triggerFOV         = 5     -- px tolerance around mouse for trigger hit verification
+getgenv().triggerCooldown    = 0.05
+getgenv().wallCheckEnabled   = true
+
+getgenv().debugOverlayEnabled = true
+
+-- ESP defaults
+getgenv().espEnabled  = false
+getgenv().espBoxes    = true
+getgenv().espTracers  = true
+getgenv().espNames    = true
+getgenv().espDistance = true
+getgenv().espColor    = Color3.fromRGB(255, 0, 0)
+
+PlayerTab:CreateSection("FLY")
+
+getgenv().flyEnabled = false
+getgenv().flySpeed = 80
+
+PlayerTab:CreateToggle({
+	Name = "Enable Fly (F to toggle)",
+	CurrentValue = getgenv().flyEnabled,
+	Callback = function(v)
+		getgenv().flyEnabled = v
+	end
+})
+
+PlayerTab:CreateSlider({
+	Name = "Fly Speed",
+	Range = {10, 300},
+	Increment = 5,
+	CurrentValue = getgenv().flySpeed,
+	Callback = function(v)
+		getgenv().flySpeed = v
+	end
+})
+
+-- UI
+PlayerTab:CreateToggle({ Name="Enable Aimbot", CurrentValue=getgenv().aimbotEnabled, Callback=function(v) getgenv().aimbotEnabled = v end })
+PlayerTab:CreateToggle({ Name="Legit Mode", CurrentValue=getgenv().legitMode, Callback=function(v) getgenv().legitMode = v end })
+PlayerTab:CreateSlider({ Name="Legit Strength", Range={0.01,1}, Increment=0.01, CurrentValue=getgenv().legitStrength, Callback=function(v) getgenv().legitStrength = v end })
+PlayerTab:CreateDropdown({
+	Name = "Aim Part",
+	Options = {"Head", "UpperTorso", "Random"},
+	CurrentOption = getgenv().aimPartMode,
+	Callback = function(opt)
+		if type(opt) == "string" and (opt == "Head" or opt == "UpperTorso" or opt == "Random") then
+			getgenv().aimPartMode = opt
+		else
+			getgenv().aimPartMode = "Head"
+		end
+	end
+})
+PlayerTab:CreateSlider({ Name="Aim FOV (px)", Range={10,400}, Increment=1, CurrentValue=getgenv().aimFOV, Callback=function(v) getgenv().aimFOV = v end })
+PlayerTab:CreateSlider({ Name="Aim Strength", Range={0.01,1}, Increment=0.01, CurrentValue=getgenv().aimStrength, Callback=function(v) getgenv().aimStrength = v end })
+PlayerTab:CreateToggle({ Name="Hold To Aim (RMB hard lock)", CurrentValue=getgenv().holdToAim, Callback=function(v) getgenv().holdToAim = v end })
+
+-- Anti-Katana toggle (added)
+PlayerTab:CreateToggle({ Name="Anti Katana (look away)", CurrentValue=getgenv().antiKatanaEnabled, Callback=function(v) getgenv().antiKatanaEnabled = v end })
+
+-- Trigger UI
+PlayerTab:CreateToggle({ Name="Enable Triggerbot", CurrentValue=getgenv().triggerbotEnabled, Callback=function(v) getgenv().triggerbotEnabled = v end })
+PlayerTab:CreateSlider({ Name="Trigger FOV (px)", Range={1,150}, Increment=1, CurrentValue=getgenv().triggerFOV, Callback=function(v) getgenv().triggerFOV = v end })
+PlayerTab:CreateSlider({ Name="Trigger Cooldown (s)", Range={0.00,0.5}, Increment=0.01, CurrentValue=getgenv().triggerCooldown, Callback=function(v) getgenv().triggerCooldown = v end })
+PlayerTab:CreateToggle({ Name="Wall Check", CurrentValue=getgenv().wallCheckEnabled, Callback=function(v) getgenv().wallCheckEnabled = v end })
+PlayerTab:CreateToggle({ Name="Debug Overlay (Drawing)", CurrentValue=getgenv().debugOverlayEnabled, Callback=function(v) getgenv().debugOverlayEnabled = v end })
+
+-- ESP UI
+ESPTab:CreateSection("VISUALS")
+ESPTab:CreateToggle({ Name="Enable ESP", CurrentValue=getgenv().espEnabled, Callback=function(v) getgenv().espEnabled = v end })
+ESPTab:CreateToggle({ Name="Boxes", CurrentValue=getgenv().espBoxes, Callback=function(v) getgenv().espBoxes = v end })
+ESPTab:CreateToggle({ Name="Tracers", CurrentValue=getgenv().espTracers, Callback=function(v) getgenv().espTracers = v end })
+ESPTab:CreateToggle({ Name="Names", CurrentValue=getgenv().espNames, Callback=function(v) getgenv().espNames = v end })
+ESPTab:CreateToggle({ Name="Distance", CurrentValue=getgenv().espDistance, Callback=function(v) getgenv().espDistance = v end })
+
+-- Random part info for Random mode
+getgenv()._randomPartInfo = getgenv()._randomPartInfo or {}
+local function pickRandomPartName(char)
+	local options = {}
+	for _, name in ipairs({"Head","UpperTorso"}) do
+		if char:FindFirstChild(name) then table.insert(options, name) end
+	end
+	if #options == 0 then return nil end
+	return options[math.random(1,#options)]
+end
+
+local function getTargetPart(character, player)
+	if not character then return nil end
+	local mode = getgenv().aimPartMode or "Head"
+	if mode == "UpperTorso" then
+		return character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or character:FindFirstChild("HumanoidRootPart")
+	elseif mode == "Head" then
+		return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+	else
+		local info = getgenv()._randomPartInfo[player] or {}
+		local now = tick()
+		if (not info.partName) or (not info.nextSwitch) or now >= info.nextSwitch then
+			local picked = pickRandomPartName(character)
+			if not picked then
+				info.partName = nil
+			else
+				info.partName = picked
+				info.nextSwitch = now + math.random(30,100)/100
+			end
+			getgenv()._randomPartInfo[player] = info
+		end
+		return info.partName and character:FindFirstChild(info.partName) or character:FindFirstChild("HumanoidRootPart")
+	end
+end
+
+-- CanSee (wall check)
+local function canSee(part, model)
+	if not getgenv().wallCheckEnabled then return true end
+	local ok, params = pcall(function()
+		local p = RaycastParams.new()
+		p.FilterDescendantsInstances = {LocalPlayer.Character}
+		p.FilterType = Enum.RaycastFilterType.Blacklist
+		return p
+	end)
+	if not ok or not params then return true end
+	local origin = Camera and Camera.CFrame and Camera.CFrame.Position or workspace.CurrentCamera.CFrame.Position
+	local dir = (part.Position - origin)
+	local res = workspace:Raycast(origin, dir, params)
+	return res and res.Instance and res.Instance:IsDescendantOf(model)
+end
+
+-- Drawing + ESP setup
+local drawingSupported, FOVCircle, TargetDot, InfoText = false, nil, nil, nil
+local espDrawings = {}
+
+do
+	local ok, Drawing = pcall(function() return Drawing end)
+	if ok and Drawing then
+		drawingSupported = true
+		FOVCircle = Drawing.new("Circle")
+		FOVCircle.Filled = false
+		FOVCircle.Thickness = 2
+		FOVCircle.Visible = false
+		FOVCircle.Color = Color3.fromRGB(255,255,255)
+		TargetDot = Drawing.new("Circle")
+		TargetDot.Filled = true
+		TargetDot.Radius = 4
+		TargetDot.Visible = false
+		TargetDot.Color = getgenv().espColor or Color3.fromRGB(255,0,0)
+		InfoText = Drawing.new("Text")
+		InfoText.Size = 16
+		InfoText.Visible = false
+	end
+end
+
+local function createESPForPlayer(p)
+	if espDrawings[p] then return end
+	espDrawings[p] = {
+		Box = Drawing.new("Square"),
+		Tracer = Drawing.new("Line"),
+		Name = Drawing.new("Text"),
+		Distance = Drawing.new("Text")
+	}
+	for _, d in pairs(espDrawings[p]) do d.Visible = false end
+end
+local function removeESPForPlayer(p)
+	if not espDrawings[p] then return end
+	for _, d in pairs(espDrawings[p]) do pcall(function() d:Remove() end) end
+	espDrawings[p] = nil
+end
+local function updateESPForPlayer(p)
+	local dtab = espDrawings[p]
+	if not dtab or not getgenv().espEnabled then return end
+	local char = p.Character
+	if not char or not aliveHumanoid(char) then for _, d in pairs(dtab) do d.Visible = false end return end
+	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+	if not root then for _, d in pairs(dtab) do d.Visible = false end return end
+	local pos3, onScreen = Camera:WorldToViewportPoint(root.Position)
+	if not onScreen then for _, d in pairs(dtab) do d.Visible = false end return end
+	local size = math.clamp(2000 / pos3.Z, 10, 400)
+	if getgenv().espBoxes then
+		local box = dtab.Box
+		box.Size = Vector2.new(size * 0.6, size * 1.4)
+		box.Position = Vector2.new(pos3.X - box.Size.X/2, pos3.Y - box.Size.Y/2)
+		box.Color = getgenv().espColor
+		box.Thickness = 1
+		box.Filled = false
+		box.Visible = true
+	else dtab.Box.Visible = false end
+	if getgenv().espTracers then
+		local tracer = dtab.Tracer
+		tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+		tracer.To = Vector2.new(pos3.X, pos3.Y)
+		tracer.Color = getgenv().espColor
+		tracer.Thickness = 1
+		tracer.Visible = true
+	else dtab.Tracer.Visible = false end
+	if getgenv().espNames then
+		local name = dtab.Name
+		name.Text = p.Name
+		name.Position = Vector2.new(pos3.X - name.TextBounds.X/2, pos3.Y - size * 0.9)
+		name.Size = 14
+		name.Color = getgenv().espColor
+		name.Visible = true
+	else dtab.Name.Visible = false end
+	if getgenv().espDistance then
+		local dist = math.floor((Camera.CFrame.Position - root.Position).Magnitude)
+		local dt = dtab.Distance
+		dt.Text = tostring(dist).."m"
+		dt.Position = Vector2.new(pos3.X - dt.TextBounds.X/2, pos3.Y + size * 0.8)
+		dt.Size = 13
+		dt.Color = Color3.fromRGB(255,255,255)
+		dt.Visible = true
+	else dtab.Distance.Visible = false end
+end
+
+Players.PlayerRemoving:Connect(removeESPForPlayer)
+
+-- Mouse movement utility (mousemoverel preferred, VIM fallback)
+local function moveMouseRelative(dx, dy)
+    if type(mousemoverel) == "function" then
+        pcall(mousemoverel, dx, dy)
+        return
+    end
+    if VirtualInputManager and VirtualInputManager.SendMouseMoveEvent then
+        local viewport = Camera.ViewportSize
+        local absX = math.clamp(viewport.X/2 + dx, 0, viewport.X)
+        local absY = math.clamp(viewport.Y/2 + dy, 0, viewport.Y)
+        pcall(function() VirtualInputManager:SendMouseMoveEvent(absX, absY, game) end)
+    end
+end
+
+-- Hard lock state toggled by RMB
+getgenv().hardLock = false
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 and getgenv().holdToAim then
+		getgenv().hardLock = true
+	end
+end)
+UserInputService.InputEnded:Connect(function(input, gp)
+	if gp then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 and getgenv().holdToAim then
+		getgenv().hardLock = false
+	end
+end)
+
+-- 🔥 PATCHED: Ultra-fast aim function
+local function aimAtPosition(targetPos)
+	if not Camera or not targetPos then return end
+
+	local screenCenter = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+	local targetScreen, onScreen = Camera:WorldToViewportPoint(targetPos)
+	if not onScreen then return end
+
+	local delta = Vector2.new(targetScreen.X - screenCenter.X, targetScreen.Y - screenCenter.Y)
+	local dist = delta.Magnitude
+	if dist < 0.5 then return end -- tiny deadzone
+
+	if getgenv().hardLock then
+		-- Ultra-fast hard-lock: snap instantly to target
+		local moveX = delta.X
+		local moveY = delta.Y
+		moveMouseRelative(moveX, moveY)
+	else
+		-- legit/smooth aiming
+		local dir = delta.Unit
+		local strength = clamp(getgenv().aimStrength or 0.5, 0.05, 1)
+		local speedMultiplier = 12 -- faster aim
+		local moveX = dir.X * dist * strength * speedMultiplier * 0.016 * 60
+		local moveY = dir.Y * dist * strength * speedMultiplier * 0.016 * 60
+		moveX = math.clamp(moveX, -40, 40)
+		moveY = math.clamp(moveY, -40, 40)
+		moveMouseRelative(moveX, moveY)
+	end
+end
+
+-- Virtual click for triggerbot
+local lastClick = 0
+local function virtualClickAt(x,y)
+	local now = tick()
+	if now - lastClick < (getgenv().triggerCooldown or 0.05) then return end
+	lastClick = now
+	pcall(function()
+		if VirtualInputManager then
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+		else
+			if type(mouse1click) == "function" then mouse1click() end
+		end
+	end)
+end
+
+-- Trigger raycast from mouse; only valid body parts & within triggerFOV
+local VALID_HIT_PARTS = {
+	Head=true, UpperTorso=true, LowerTorso=true, Torso=true, HumanoidRootPart=true,
+	LeftUpperArm=true, RightUpperArm=true, LeftUpperLeg=true, RightUpperLeg=true,
+	LeftArm=true, RightArm=true, LeftLeg=true, RightLeg=true, Arm=true, Leg=true
+}
+local function getTriggerHitAtMouse()
+	local mousePos = UserInputService:GetMouseLocation()
+	local ray = Camera:ViewportPointToRay(mousePos.X, mousePos.Y)
+	local origin = ray.Origin
+	local direction = ray.Direction * 2500
+
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = {LocalPlayer.Character}
+	params.FilterType = Enum.RaycastFilterType.BlackLIST
+	params.IgnoreWater = true
+
+	local res = workspace:Raycast(origin, direction, params)
+	if not res or not res.Instance then return nil, nil end
+
+	local hitPart = res.Instance
+	local hitModel = hitPart:FindFirstAncestorOfClass("Model")
+	local hitPlayer = hitModel and Players:GetPlayerFromCharacter(hitModel)
+
+	if not hitPlayer or hitPlayer == LocalPlayer then return nil, nil end
+	if not isEnemy(hitPlayer) or not aliveHumanoid(hitModel) then return nil, nil end
+	if getgenv().wallCheckEnabled and not canSee(hitPart, hitModel) then return nil, nil end
+	if not VALID_HIT_PARTS[hitPart.Name] then return nil, nil end
+
+	local sp, onScreen = Camera:WorldToViewportPoint(res.Position)
+	if not onScreen then return nil, nil end
+	local dist = (Vector2.new(sp.X, sp.Y) - Vector2.new(mousePos.X, mousePos.Y)).Magnitude
+	if dist > (getgenv().triggerFOV or 5) then return nil, nil end
+
+	return hitPlayer, hitPart
+end
+
+-- ANTI-KATANA: track players who have a katana via workspace.ViewModels
+local katanaPlayers = {} -- map playerName -> true
+local ViewModels = workspace:FindFirstChild("ViewModels")
+
+-- Realtime scanning function (rebuilds katanaPlayers map)
+local function scanViewModelsRealtime()
+	local newMap = {}
+	if not ViewModels then
+		ViewModels = workspace:FindFirstChild("ViewModels")
+		if not ViewModels then return end
+	end
+	for _, model in ipairs(ViewModels:GetChildren()) do
+		local ok, foundKatana = pcall(function()
+			-- check model name
+			if type(model.Name) == "string" and string.find(string.lower(model.Name), "katana") then return true end
+			-- check descendants names
+			for _, d in ipairs(model:GetDescendants()) do
+				if type(d.Name) == "string" and string.find(string.lower(d.Name), "katana") then return true end
+			end
+			return false
+		end)
+		if ok and foundKatana then
+			-- try to map model to player by name in model.Name (best-effort)
+			local lowerName = model.Name:lower()
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if type(pl.Name) == "string" and string.find(lowerName, pl.Name:lower()) then
+					newMap[pl.Name] = true
+					break
+				end
+			end
+			-- fallback: if no player found, store model.Name as key
+			if next(newMap) == nil then
+				newMap[model.Name] = true
+			end
+		end
+	end
+	-- replace global map (atomic swap)
+	katanaPlayers = newMap
+end
+
+local function markKatanaFromModel(model, isPresent)
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl.Name and model.Name and (string.find(model.Name, pl.Name) or string.find(pl.Name, model.Name)) then
+			if isPresent then
+				katanaPlayers[pl.Name] = true
+			else
+				katanaPlayers[pl.Name] = nil
+			end
+			return
+		end
+	end
+	if model.Name then
+		if isPresent then
+			katanaPlayers[model.Name] = true
+		else
+			katanaPlayers[model.Name] = nil
+		end
+	end
+end
+
+-- scan existing ViewModels on start (initial population)
+if ViewModels then
+	for _, model in ipairs(ViewModels:GetChildren()) do
+		pcall(function()
+			if type(model.Name) == "string" and string.find(model.Name, "Katana") then
+				markKatanaFromModel(model, true)
+			else
+				for _, d in ipairs(model:GetDescendants()) do
+					if type(d.Name) == "string" and string.find(d.Name, "Katana") then
+						markKatanaFromModel(model, true)
+						break
+					end
+				end
+			end
+		end)
+	end
+
+	ViewModels.ChildAdded:Connect(function(child)
+		pcall(function()
+			if type(child.Name) == "string" and string.find(child.Name, "Katana") then
+				markKatanaFromModel(child, true)
+			else
+				for _, d in ipairs(child:GetDescendants()) do
+					if type(d.Name) == "string" and string.find(d.Name, "Katana") then
+						markKatanaFromModel(child, true)
+						break
+					end
+				end
+			end
+		end)
+	end)
+
+	ViewModels.ChildRemoved:Connect(function(child)
+		pcall(function()
+			if child and type(child.Name) == "string" then
+				markKatanaFromModel(child, false)
+			end
+		end)
+	end)
+end
+
+-- attempt to move mouse (VIM) safely; returns true if succeeded
+local function try_move_mouse_abs(x,y)
+	if not VirtualInputManager then return false end
+	local ok = pcall(function()
+		VirtualInputManager:SendMouseMoveEvent(math.floor(x), math.floor(y), game)
+	end)
+	return ok
+end
+
+-- helper: flip screen point across center (returns new Vector2)
+local function flipScreenPoint(screenPoint)
+	if not Camera then Camera = workspace.CurrentCamera end
+	local center = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+	local delta = screenPoint - center
+	local flipped = center - delta
+	flipped = Vector2.new(clamp(flipped.X, 1, Camera.ViewportSize.X - 1), clamp(flipped.Y, 1, Camera.ViewportSize.Y - 1))
+	return flipped
+end
+
+-- MAIN LOOP
+RunService.RenderStepped:Connect(function()
+	if not Camera then Camera = workspace.CurrentCamera end
+
+	-- realtime scan (only when enabled) — fixes the toggle "one-shot" problem
+	if getgenv().antiKatanaEnabled then
+		scanViewModelsRealtime()
+	end
+
+	if drawingSupported and getgenv().debugOverlayEnabled then
+		local screenCenter = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+		FOVCircle.Position = screenCenter
+		FOVCircle.Radius = getgenv().aimFOV or 150
+		FOVCircle.Visible = getgenv().aimbotEnabled
+		InfoText.Position = Vector2.new(5,5)
+		InfoText.Text = ("Aim: %s | Legit: %s | Part: %s | Trigger: %s | AntiKatana: %s"):format(tostring(getgenv().aimbotEnabled), tostring(getgenv().legitMode), tostring(getgenv().aimPartMode), tostring(getgenv().triggerbotEnabled), tostring(getgenv().antiKatanaEnabled))
+		InfoText.Visible = true
+	else
+		if drawingSupported then FOVCircle.Visible = false; InfoText.Visible = false end
+	end
+
+	if getgenv().aimbotEnabled then
+		local screenCenter = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+		local bestPlayer, bestPart, bestDist = nil, nil, math.huge
+		local afov = getgenv().aimFOV or 150
+
+		-- prefer non-katana targets if anti-katana enabled
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LocalPlayer and isEnemy(p) and p.Character and aliveHumanoid(p.Character) then
+				local part = getTargetPart(p.Character, p)
+				if part then
+					local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+					if onScreen and canSee(part, p.Character) then
+						local dist = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+						if dist <= afov and dist < bestDist then
+							if getgenv().antiKatanaEnabled then
+								if katanaPlayers[p.Name] then
+									-- skip katana holder when selecting best target
+								else
+									bestPlayer = p
+									bestPart = part
+									bestDist = dist
+								end
+							else
+								bestPlayer = p
+								bestPart = part
+								bestDist = dist
+							end
+						end
+					end
+				end
+			end
+		end
+
+		-- if anti-katana enabled and no non-katana target found, look for nearest katana-holder and look away
+		if getgenv().antiKatanaEnabled and (not bestPlayer or not bestPart) then
+			local nearestKatanaPlayer, nearestPart, nearestDist = nil, nil, math.huge
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= LocalPlayer and isEnemy(p) and p.Character and aliveHumanoid(p.Character) and katanaPlayers[p.Name] then
+					local part = getTargetPart(p.Character, p)
+					if part then
+						local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+						if onScreen and canSee(part, p.Character) then
+							local dist = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+							if dist < nearestDist then
+								nearestDist = dist
+								nearestKatanaPlayer = p
+								nearestPart = part
+							end
+						end
+					end
+				end
+			end
+
+			if nearestKatanaPlayer and nearestPart then
+				local screenPos, onScreen = Camera:WorldToViewportPoint(nearestPart.Position)
+				if onScreen then
+					local targetPoint = Vector2.new(screenPos.X, screenPos.Y)
+					local flipped = flipScreenPoint(targetPoint)
+					local moved = false
+					if VirtualInputManager then
+						moved = try_move_mouse_abs(flipped.X, flipped.Y)
+					end
+					if not moved then
+						-- fallback: flip camera to look opposite in world-space
+						local camPos = Camera.CFrame.Position
+						local dir = nearestPart.Position - camPos
+						local opposite = camPos - dir
+						local newCF = CFrame.new(camPos, opposite)
+						Camera.CFrame = Camera.CFrame:Lerp(newCF, 0.9)
+					end
+
+					if drawingSupported and getgenv().debugOverlayEnabled then
+						TargetDot.Position = flipped
+						TargetDot.Visible = true
+						TargetDot.Color = Color3.fromRGB(0,255,0)
+					end
+				end
+			end
+		else
+			-- normal aim at best target if available
+			if bestPlayer and bestPart then
+				if not getgenv().holdToAim or (getgenv().holdToAim and getgenv().hardLock) then
+					aimAtPosition(bestPart.Position)
+				end
+				if drawingSupported and getgenv().debugOverlayEnabled then
+					local screenPos, onScreen = Camera:WorldToViewportPoint(bestPart.Position)
+					if onScreen then
+						TargetDot.Position = Vector2.new(screenPos.X, screenPos.Y)
+						TargetDot.Visible = true
+						TargetDot.Color = getgenv().espColor
+					else
+						TargetDot.Visible = false
+					end
+				end
+			else
+				if drawingSupported then TargetDot.Visible = false end
+			end
+		end
+	end
+
+	if getgenv().triggerbotEnabled then
+		local hitPlayer, hitPart = getTriggerHitAtMouse()
+		if hitPlayer and hitPart then
+			local mousePos = UserInputService:GetMouseLocation()
+			virtualClickAt(mousePos.X, mousePos.Y)
+		end
+	end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isEnemy(p) then
+			if getgenv().espEnabled then
+				if not espDrawings[p] then createESPForPlayer(p) end
+				updateESPForPlayer(p)
+			else
+				if espDrawings[p] then
+					for _, d in pairs(espDrawings[p]) do d.Visible = false end
+				end
+			end
+		end
+	end
+end)
+
+-- cleanup helper
+local function unload()
+	for p,_ in pairs(espDrawings) do removeESPForPlayer(p) end
+	if drawingSupported then
+		pcall(function()
+			FOVCircle:Remove()
+			TargetDot:Remove()
+			InfoText:Remove()
+		end)
+	end
+end
+
+-- // Studio Fly System
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local humanoidRootPart = nil
+local bodyVelocity = Instance.new("BodyVelocity")
+bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+bodyVelocity.P = 10000
+bodyVelocity.Velocity = Vector3.zero
+
+local flying = false
+
+-- ensure HRP is valid
+local function refreshHRP()
+	if not player.Character then player.CharacterAdded:Wait() end
+	humanoidRootPart = player.Character:WaitForChild("HumanoidRootPart")
+end
+refreshHRP()
+
+-- F key toggle
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.F then
+		flying = not flying
+		if flying then
+			bodyVelocity.Parent = humanoidRootPart
+			print("[🕊️] Fly Enabled")
+		else
+			bodyVelocity.Parent = nil
+			print("[🪶] Fly Disabled")
+		end
+	end
+end)
+
+-- Main fly loop
+RunService.RenderStepped:Connect(function()
+	if not flying or not humanoidRootPart then return end
+
+	local speed = getgenv().flySpeed or 80
+	local cf = camera.CFrame
+	local direction = Vector3.zero
+
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then direction += cf.LookVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then direction -= cf.LookVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then direction -= cf.RightVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then direction += cf.RightVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then direction += Vector3.new(0,1,0) end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then direction -= Vector3.new(0,1,0) end
+
+	if direction.Magnitude > 0 then
+		bodyVelocity.Velocity = direction.Unit * speed
+	else
+		bodyVelocity.Velocity = Vector3.zero
+	end
+end)
+
+print("[✅] Final: Aimbot (mousemoverel) + Ultra-Fast Hard Lock + Triggerbot + Legit Sway + ESP + Anti-Katana loaded")
+
