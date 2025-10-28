@@ -42,13 +42,13 @@ local function aliveHumanoid(char)
 end
 
 -- SETTINGS (defaults)
-getgenv().aimbotEnabled       = false
+getgenv().aimbotEnabled       = true
 getgenv().legitMode          = false
 getgenv().legitStrength      = 0.25
 getgenv().aimPartMode        = "Head" -- "Head" | "UpperTorso" | "Random"
 getgenv().aimStrength        = 0.20  -- how much of delta to move mouse each frame (0.01..1)
 getgenv().aimFOV             = 150   -- px
-getgenv().holdToAim          = false -- if true, hard lock while holding RMB
+getgenv().holdToAim          = true
 getgenv().hardLock = true
 
 -- Anti-Katana
