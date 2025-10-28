@@ -716,3 +716,31 @@ end)
 
 print("[✅] Final: Aimbot (mousemoverel) + Ultra-Fast Hard Lock + Triggerbot + Legit Sway + ESP + Anti-Katana loaded")
 
+--[[ Queue-on-teleport helper
+   - If you host the script at a raw URL (Gist/raw GitHub/etc.), set SCRIPT_URL below.
+   - If not, the fallback will queue a minimal bootstrap placeholder.
+   - If your executor doesn't provide queue_on_teleport, this will silently do nothing.
+--]]
+pcall(function()
+    local q = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+    if type(q) ~= "function" then return end
+
+    local SCRIPT_URL = "https://raw.githubusercontent.com/tct123ai/test/refs/heads/main/aimbot"
+    if SCRIPT_URL and SCRIPT_URL ~= "PASTE_RAW_SCRIPT_URL_HERE" then
+        local payload = ("loadstring(game:HttpGet('%s'))()"):format(SCRIPT_URL)
+        pcall(q, payload)
+        return
+    end
+
+    -- Option B (fallback): queue an embedded minimal bootstrap
+    -- (You can replace embedded_payload with a full copy of the script if you prefer.)
+    local embedded_payload = [[
+        -- Bootstrapped script queued after teleport (minimal loader)
+        pcall(function()
+            -- If you host the script remotely, replace SCRIPT_URL in the parent file
+            -- and let the parent queue the hosted loader (preferred).
+            -- This placeholder intentionally does nothing to avoid unsafe behavior.
+        end)
+    ]]
+    pcall(q, embedded_payload)
+end)
